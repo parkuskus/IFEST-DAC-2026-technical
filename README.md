@@ -1,43 +1,81 @@
 # IFEST DAC 2026
 
-The qualifying round and the final used different datasets and asked different questions. The notebooks for both rounds are in this repository, but neither competition dataset was present in the source folder when this copy was made.
+## Overview
 
-## Qualifying round
+Technical archive for both rounds of **IFEST DAC 2026**. The qualifying round solves Indonesian news headline-body matching (binary classification, **Macro F1**, no pretrained weights allowed). The final round (**D-RIVER**) predicts next-month water-stress risk for U.S. HUC12 watersheds using a 12-month history (**Average Precision**). Note: competition datasets and external lexicons are not included in this archive.
 
-### The problem
+## Features
 
-Given a news headline and the article body, decide whether the headline matches the story. Label `1` means it does, while `0` means it does not. The metric is macro F1. About 90 percent of the training examples carry label `1`, so guessing the majority class performs poorly on the metric. Many of the difficult negatives share much of their vocabulary with the headline.
+- **Qualifying Round (Headline Matching)**:
+  - Lexical overlap, entity, number, negation, alignment, and retrieval feature engineering.
+  - From-scratch **GRU cross-encoder** (complying with the no-pretrained-weights rule).
+  - Multi-seed ensemble of **LightGBM**, **XGBoost**, and **CatBoost** with OOF Macro F1 threshold tuning.
+- **Final Round (D-RIVER Water-Stress Risk)**:
+  - Mixed number format parsing, climate unit inconsistency detection, and within-row ratios to handle test-set scale shifts.
+  - 4-member ensemble combining **LightGBM** and three **RealMLP** models trained on distinct ordinal targets (4 seeds each).
+  - Top-100 inspection ranking achieving **93.0%** positive rate vs. **24.6%** random inspection (from the final presentation).
 
-### Data
+## Solution Architecture
 
-The official training file has 14,397 rows with `id`, `title`, `content`, and `label`. The test file has 3,603 rows without labels. A sample submission provides the `id,label` layout. The notebook expects these files under `data/`. It also refers to external Indonesian lexicons under `data/external_data/`, including place names, personal names, stopwords, and a thesaurus. The competition files and lexicons are absent from this copy. [`DATA.md`](DATA.md) records the source project's data inventory.
+### Qualifying Round
 
-### What we built
+```mermaid
+flowchart LR
+    A["Headline + Body<br/>(no pretrained weights)"] --> B["Text Cleaning & Features<br/>(lexical, entity, numbers, negation, retrieval)"]
+    A --> C["From-Scratch<br/>GRU Cross-Encoder"]
+    B --> D["GBDT Ensemble<br/>LightGBM | XGBoost | CatBoost (2 seeds each)"]
+    C --> D
+    D --> E["Score Averaging &<br/>OOF Macro F1 Threshold"]
+    E --> F["Binary Predictions (id, label)"]
+```
 
-[`penyisihan/notebooks/psi-1_notebook.ipynb`](penyisihan/notebooks/psi-1_notebook.ipynb) cleans the headline and body, then extracts lexical overlap and features for entities, numbers, negation, alignment, and retrieval. It trains a GRU cross-encoder from scratch. LightGBM, XGBoost, and CatBoost use those features and cross-encoder predictions. Each tree model runs with two seeds. An out-of-fold threshold chosen for macro F1 turns the averaged test scores into labels.
+### Final Round (D-RIVER)
 
-Pretrained model weights were prohibited in this round. The notebook trains its own models. The allowed uses of external data and the test set are described in the notebook and [`final/GUIDEBOOK DAC IFEST 2026.md`](final/GUIDEBOOK%20DAC%20IFEST%202026.md). The linked guidebook also covers the final round.
+```mermaid
+flowchart LR
+    A["12-Month Watershed History<br/>(HUC12, ~378k train rows)"] --> B["Unit Harmonization &<br/>Within-Row Ratio Features"]
+    B --> C["LightGBM<br/>(4 seeds)"]
+    B --> D["3x RealMLP Models<br/>(ordinal targets, 4 seeds each)"]
+    C --> E["Equal-Weight<br/>Ensemble Average"]
+    D --> E
+    E --> F["Risk Score (0..1)<br/>& Inspection Ranking"]
+```
 
-## Final round
+## Project Structure
 
-### The problem
+```text
+penyisihan/
+  notebooks/
+    psi-1_notebook.ipynb                Qualifying round pipeline
+final/
+  notebooks/
+    Final_DAC_2026_psi-1.ipynb          Final round D-RIVER pipeline
+  GUIDEBOOK DAC IFEST 2026.md           Official guidebook covering both rounds
+  README.md                             Final round validation & input notes
+DATA.md                                 Qualifying round data inventory
+README.md                               Repository summary
+```
 
-For each HUC12 watershed in the United States, estimate the risk of water stress in the following month. Each row supplies a 12-month history. Submissions contain a risk score between 0 and 1 for each `row_id`. Average Precision is the evaluation metric.
+## Dependencies & Prerequisites
 
-### Data
+- **Python 3** with **Jupyter Notebook**.
+- ML libraries required by the notebooks (LightGBM, XGBoost, CatBoost, PyTorch / RealMLP, scikit-learn, pandas, numpy).
+- **Datasets (not archived here)**:
+  - Qualifying round: `train.csv`, `test.csv`, `sample_submission.csv` under `data/`, plus Indonesian lexicons under `data/external_data/`.
+  - Final round: `train.csv`, `test_public.csv`, `sample_submission.csv` at the configured `Settings.DATA_DIR`.
 
-The official final-round dataset has about 378,780 training rows and 11,928 public test rows. It contains monthly river flows, water supply and withdrawals, climate medians, watershed attributes, and network identifiers. The notebook expects `train.csv`, `test_public.csv`, and `sample_submission.csv` in a Kaggle input directory. These files are not in this repository.
+## How to Run
 
-### What we built
+1. Place the required competition CSVs (and lexicons for the qualifying round) in the expected directories listed above.
+2. For the qualifying round, run [penyisihan/notebooks/psi-1_notebook.ipynb](penyisihan/notebooks/psi-1_notebook.ipynb).
+3. For the final round, configure `Settings.DATA_DIR` and run [final/notebooks/Final_DAC_2026_psi-1.ipynb](final/notebooks/Final_DAC_2026_psi-1.ipynb) to generate `submission.csv`.
 
-[`final/notebooks/Final_DAC_2026_psi-1.ipynb`](final/notebooks/Final_DAC_2026_psi-1.ipynb) parses mixed number formats, detects inconsistent climate units, and builds within-row ratios to handle scale shifts in the public test set. Its four-member ensemble combines LightGBM with three RealMLP models trained on different ordinal targets. Each member is averaged across four seeds before the four predictions are averaged. The notebook writes `submission.csv` under its configured output directory. [Final-round details](final/README.md) cover the validation split and input requirements.
+See [DATA.md](DATA.md) and [final/README.md](final/README.md) for additional dataset and validation details.
 
-### What the final presentation adds
+## Contributor
 
-The team presented the work as D-RIVER. The notebook supplies the prediction part. The presentation then uses those scores to rank watersheds for inspection and studies the historical labels for longer-term planning. Those extra diagnostics are presentation analyses and are not reproduced by the archived final notebook.
+**Team PSI-1**
 
-On the presentation's top-100 inspection example, 93.0 percent of the highest-ranked watersheds had a positive label, compared with 24.6 percent for random inspection. The historical episode analysis estimates that 30.4 percent of observed stress episodes last at least three months. A stressed watershed remained stressed the following month 63.2 percent of the time in that analysis, while the transition rate from a non-stressed month to stress was 9.3 percent. These numbers describe the team's evaluation and historical data. They are not forecasts for an arbitrary new watershed.
-
-The slides also compare stress frequency with population exposure. Some relatively low-population watersheds were stressed in around 40 to 46 percent of observed months, so population alone would miss them during screening. The team examined water withdrawals by sector and links between upstream and downstream watersheds as further context for inspection. Those comparisons do not establish that a particular withdrawal caused stress. Field checks and additional impact data would still be needed before acting on a ranking.
-
-Neither notebook can be rerun from this archive alone. The qualifying notebook needs the missing CSVs and lexicons. The final notebook needs the missing CSVs and a valid `Settings.DATA_DIR`.
+| Name | Student ID |
+| --- | ---: |
+| Muhammad Aufar Rizqi Kusuma | 13524061 |
